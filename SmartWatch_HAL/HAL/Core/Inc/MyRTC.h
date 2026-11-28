@@ -12,11 +12,13 @@
 #define __MYRTC_H
 
 #include "main.h"
+#include "TimeStore.h"
 
 extern int16_t MyRTC_Time[];
 
 void MyRTC_Init(void);
 void MyRTC_SetTime(void);
 void MyRTC_ReadTime(void);
+uint8_t MyRTC_Snapshot(TimeStore_DateTime *dt);
 
 #endif

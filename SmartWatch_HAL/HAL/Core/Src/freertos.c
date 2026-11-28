@@ -28,6 +28,8 @@
 #include "power.h"
 #include "Hardware/menu.h"
 #include "Hardware/MPU6050.h"
+#include "MyRTC.h"
+#include "TimeStore.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -160,6 +162,14 @@ void Task_Input(void *pvParameters)
       /* Key3 长按 — 翻转 PB12/PB13 PMOS 电源控制（与旧版 STD 行为一致） */
       if (POWER_IsRunning())
       {
+        TimeStore_DateTime dt;
+
+        /* 先保存时间，再切电；否则 PB13 拉低后就没有机会写了 */
+        if (MyRTC_Snapshot(&dt) == 0U)
+        {
+          (void)TimeStore_Save(&dt);
+        }
+
         POWER_Shutdown();   /* PB13 HIGH→LOW(关机), PB12 LOW→HIGH(ADC断开) */
       }
       else
@@ -190,6 +200,8 @@ void Task_Input(void *pvParameters)
 void Task_UI(void *pvParameters)
 {
   uint32_t key;
+  TickType_t last_store_tick = xTaskGetTickCount();
+  uint8_t last_minute = 0xFFU;
   (void)pvParameters;
 
   /* 初始页面已在 g_CurrentPage 中设为 PAGE_CLOCK */
@@ -206,6 +218,30 @@ void Task_UI(void *pvParameters)
     {
       /* 超时（33ms 到期）：仅渲染（无按键） */
       Task_UI_RenderFrame(0);
+    }
+
+    /* 1Hz：后台擦除垃圾扇区 + 每分钟保存一次时间 */
+    if ((xTaskGetTickCount() - last_store_tick) >= pdMS_TO_TICKS(1000U))
+    {
+      TimeStore_DateTime dt;
+
+      last_store_tick = xTaskGetTickCount();
+
+      /* 面包板上 PB13 只是 LED，关机后 MCU 还在跑；
+       * 关机状态下不再写，避免覆盖刚才的关机记录。真实板会直接切电。 */
+      if (POWER_IsRunning())
+      {
+        TimeStore_Background();
+
+        if (MyRTC_Snapshot(&dt) == 0U)
+        {
+          if (dt.minute != last_minute)
+          {
+            last_minute = dt.minute;
+            (void)TimeStore_Save(&dt);
+          }
+        }
+      }
     }
   }
 }

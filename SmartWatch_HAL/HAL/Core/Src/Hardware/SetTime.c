@@ -13,6 +13,7 @@
 #include "Hardware/OLED.h"
 #include "Hardware/Key.h"
 #include "MyRTC.h"
+#include "TimeStore.h"
 #include "Hardware/menu.h"
 #include "Hardware/SetTime.h"
 
@@ -62,4 +63,13 @@ void ChangeRTC_Time(uint8_t i,uint8_t flag)
 		MyRTC_Time[i]++;
 	}
 	MyRTC_SetTime(); 				//把更新后的时间值从结构体刷新到RTC硬件电路
+
+	/* 校时后立即落盘，掉电也能恢复用户设置 */
+	{
+		TimeStore_DateTime dt;
+		if (MyRTC_Snapshot(&dt) == 0U)
+		{
+			(void)TimeStore_Save(&dt);
+		}
+	}
 }

@@ -26,6 +26,8 @@
 #include "Hardware/OLED.h"
 #include "Hardware/menu.h"
 #include "Hardware/MPU6050.h"
+#include "Hardware/W25Q64.h"
+#include "TimeStore.h"
 #include "MyRTC.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -51,6 +53,8 @@ ADC_HandleTypeDef hadc1;
 
 RTC_HandleTypeDef hrtc;
 
+SPI_HandleTypeDef hspi1;
+
 TIM_HandleTypeDef htim2;
 
 //osThreadId defaultTaskHandle;
@@ -64,6 +68,7 @@ static void MX_GPIO_Init(void);
 static void MX_ADC1_Init(void);
 static void MX_TIM2_Init(void);
 static void MX_RTC_Init(void);
+static void MX_SPI1_Init(void);
 //void StartDefaultTask(void const * argument);
 
 /* USER CODE BEGIN PFP */
@@ -109,9 +114,25 @@ int main(void)
   MX_ADC1_Init();
   MX_TIM2_Init();
   MX_RTC_Init();
+  MX_SPI1_Init();
   /* USER CODE BEGIN 2 */
+  {
+      uint8_t flash_ok = W25Q64_Init();
+
+      if (flash_ok != 0U)
+      {
+          HAL_Delay(20U);
+          flash_ok = W25Q64_Init();
+      }
+      if (flash_ok == 0U)
+      {
+          (void)TimeStore_Init();
+      }
+  }
+
   Key_Init();
   OLED_Init();
+
   MPU6050_Init();
   MyRTC_Init();
   HAL_TIM_Base_Start_IT(&htim2);	/* 启动TIM2中断，1ms周期调用KeyTick/StopClock_Tick等回调 */
@@ -328,6 +349,44 @@ static void MX_RTC_Init(void)
 }
 
 /**
+  * @brief SPI1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_SPI1_Init(void)
+{
+
+  /* USER CODE BEGIN SPI1_Init 0 */
+
+  /* USER CODE END SPI1_Init 0 */
+
+  /* USER CODE BEGIN SPI1_Init 1 */
+
+  /* USER CODE END SPI1_Init 1 */
+  /* SPI1 parameter configuration*/
+  hspi1.Instance = SPI1;
+  hspi1.Init.Mode = SPI_MODE_MASTER;
+  hspi1.Init.Direction = SPI_DIRECTION_2LINES;
+  hspi1.Init.DataSize = SPI_DATASIZE_8BIT;
+  hspi1.Init.CLKPolarity = SPI_POLARITY_LOW;
+  hspi1.Init.CLKPhase = SPI_PHASE_1EDGE;
+  hspi1.Init.NSS = SPI_NSS_SOFT;
+  hspi1.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_8;
+  hspi1.Init.FirstBit = SPI_FIRSTBIT_MSB;
+  hspi1.Init.TIMode = SPI_TIMODE_DISABLE;
+  hspi1.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
+  hspi1.Init.CRCPolynomial = 10;
+  if (HAL_SPI_Init(&hspi1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN SPI1_Init 2 */
+
+  /* USER CODE END SPI1_Init 2 */
+
+}
+
+/**
   * @brief TIM2 Initialization Function
   * @param None
   * @retval None
@@ -398,7 +457,7 @@ static void MX_GPIO_Init(void)
                           |OLED_SDA_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(LED3_GPIO_Port, LED3_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(GPIOB, LED3_Pin|W25Q64_CS_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin : LED1_Flashlight_Pin */
   GPIO_InitStruct.Pin = LED1_Flashlight_Pin;
@@ -426,8 +485,8 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : LED2_Pin LED3_Pin */
-  GPIO_InitStruct.Pin = LED2_Pin|LED3_Pin;
+  /*Configure GPIO pins : LED2_Pin LED3_Pin W25Q64_CS_Pin */
+  GPIO_InitStruct.Pin = LED2_Pin|LED3_Pin|W25Q64_CS_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
