@@ -12,7 +12,7 @@
 | 主频 | 72MHz (HSE 8MHz × PLL9) | 用户任务 | 3 个 (Input / UI / Sensor) |
 | Flash | 64KB | 堆配置 | 10KB (heap_4) |
 | SRAM | 20KB | 帧率 | 30FPS (OLED) |
-| 编译器 | ARMCC V5.06 | 传感器 | MPU6050 六轴 IMU |
+| 编译器 | ARMCC V5.06 | 传感器 | MPU6050 六轴 IMU + SHT30 温湿度 |
 | IDE | Keil MDK V5 + STM32CubeMX | 显示 | SSD1306 OLED 128×64 |
 | 存储 | W25Q64 8MB SPI NOR | 掉电时间保持 | Flash 快照（无 VBAT，误差 ≤1min） |
 
@@ -22,13 +22,13 @@
 
 | 层次 | 模块 | 代码量 |
 |------|------|--------|
-| **应用入口** | main.c / freertos.c / stm32f1xx_it.c | ~1,066 行 |
-| **硬件驱动** | OLED (1510) / OLED_Data (1055) / menu (1078) / dino (305) / Key (232) / MPU6050 (153) / LED (105) / SetTime (75) / AD (25) / W25Q64 (258) | ~4,796 行 |
+| **应用入口** | main.c / freertos.c / stm32f1xx_it.c | ~1,094 行 |
+| **硬件驱动** | OLED (1510) / OLED_Data (1085) / menu (1146) / dino (305) / Key (232) / MPU6050 (153) / SHT30 (183) / LED (105) / SetTime (75) / AD (25) / W25Q64 (258) | ~5,077 行 |
 | **系统层** | TimeStore (421) / MyRTC (282) / MyI2C (177) / delay (52) / power (40) | ~972 行 |
-| **头文件** | 所有模块 .h 文件 | ~1,550 行 |
-| **用户代码总计** | 18 个 .c + 20 个 .h | **~8,384 行** |
+| **头文件** | 所有模块 .h 文件 | ~1,614 行 |
+| **用户代码总计** | 19 个 .c + 21 个 .h | **~8,757 行** |
 
-> 完整工程（含 HAL 库 + FreeRTOS 内核源码）约 60 万行，其中自主编写的应用层代码约 8,384 行，体现了在成熟生态基础上进行高效应用开发的能力。
+> 完整工程（含 HAL 库 + FreeRTOS 内核源码）约 60 万行，其中自主编写的应用层代码约 8,757 行，体现了在成熟生态基础上进行高效应用开发的能力。
 
 ---
 
@@ -59,7 +59,7 @@ Standard Peripheral Library (裸机)          HAL 库迁移              FreeRTO
 │                      应用层 (Application)                        │
 │  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌─────────────────┐ │
 │  │ 时钟首页 │  │ 菜单系统 │  │ 恐龙游戏 │  │ 秒表/水平仪/... │ │
-│  │        12 个功能页面统一由 Task_UI 状态机调度                 │ │
+│  │        13 个功能页面统一由 Task_UI 状态机调度                 │ │
 │  └──────────┘  └──────────┘  └──────────┘  └─────────────────┘ │
 ├─────────────────────────────────────────────────────────────────┤
 │                    FreeRTOS 内核 (V10.3.1)                       │
@@ -67,12 +67,12 @@ Standard Peripheral Library (裸机)          HAL 库迁移              FreeRTO
 │  │  Task_Input  │  │   Task_UI   │  │      Task_Sensor        │ │
 │  │  优先级: 3   │  │  优先级: 2  │  │      优先级: 1          │ │
 │  │  栈: 384B    │──│  栈: 1280B  │  │      栈: 512B           │ │
-│  │  按键处理    │  │  UI 渲染    │  │      MPU6050 采样       │ │
-│  │              │  │  独占OLED   │  │      独占MPU I2C        │ │
+│  │  按键处理    │  │  UI 渲染    │  │  MPU6050/SHT30 采样    │ │
+│  │              │  │  独占OLED   │  │  独占MPU/SHT I2C       │ │
 │  └──┬───────────┘  └──┬──────────┘  └────────┬────────────────┘ │
 │     │Task Notify      │Task Notify            │Task Notify       │
 │     │(按键值)         │(传感器启停)           │                  │
-│     │                 │ 帧率: 30FPS          │ 周期: 5ms        │
+│     │                 │ 帧率: 30FPS          │ 周期: 5ms / 2s   │
 │     │      Idle Hook: __WFI() 统一低功耗入口                    │
 ├─────────────────────────────────────────────────────────────────┤
 │                    HAL 硬件抽象层                                │
@@ -83,7 +83,7 @@ Standard Peripheral Library (裸机)          HAL 库迁移              FreeRTO
 │             │ 中断 → Task_Input 通知                            │
 ├─────────────────────────────────────────────────────────────────┤
 │                    硬件层 (Hardware)                             │
-│  STM32F103C8T6 | SSD1306 OLED | MPU6050 | W25Q64 | 3×Button    │
+│  STM32F103C8T6 | SSD1306 OLED | MPU6050 | SHT30 | W25Q64 | 3×Button     │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -93,7 +93,7 @@ Standard Peripheral Library (裸机)          HAL 库迁移              FreeRTO
 |----------|------|------|
 | TIM2 ISR → Task_Input | `vTaskNotifyGiveFromISR()` | 零拷贝唤醒，按键事件通知 |
 | Task_Input → Task_UI | `xTaskNotify()` | 按键值转发（覆盖写语义） |
-| Task_UI → Task_Sensor | `xTaskNotify()` | 传感器启停命令（进入/离开传感器页） |
+| Task_UI → Task_Sensor | `xTaskNotify()` | 传感器启停命令（MPU6050 5ms / SHT30 2s 采样，进入/离开对应页面） |
 | OLED I2C 互斥 | `vTaskSuspendAll()` | 整帧 I2C 传输期间禁止抢占，防止帧时间抖动 |
 | TimeStore 并发保护 | FreeRTOS 互斥锁 | Task_UI（分钟保存/后台擦除）与 Task_Input（关机保存）互斥访问 W25Q64，100ms 超时 |
 | 帧率控制 | `xTaskNotifyWait(33ms)` | 事件驱动唤醒 + 30FPS 超时驱动 |
@@ -117,8 +117,8 @@ Standard Peripheral Library (裸机)          HAL 库迁移              FreeRTO
 | 任务 | 优先级 | 栈大小 | 周期/触发 | 通信方式 | 职责 |
 |------|--------|--------|-----------|----------|------|
 | **Task_Input** | 3 (最高) | 384B | 事件驱动 | TIM2 ISR → Task Notify | 按键消抖、长按关机、按键转发 |
-| **Task_UI** | 2 | 1280B | 30FPS (33ms) | Task Notify + 超时 | 12 页面状态机、OLED 独占渲染 |
-| **Task_Sensor** | 1 (最低) | 512B | 5ms 周期 | Task_UI 通知启停 | MPU6050 互补滤波、欧拉角计算 |
+| **Task_UI** | 2 | 1280B | 30FPS (33ms) | Task Notify + 超时 | 13 页面状态机、OLED 独占渲染 |
+| **Task_Sensor** | 1 (最低) | 512B | 5ms / 2s 周期 | Task_UI 通知启停 | MPU6050 互补滤波、欧拉角计算；SHT30 温湿度采集（CRC-8 校验） |
 | Idle | 0 | 512B | — | 静态分配 | `__WFI()` 统一低功耗入口 |
 | Timer | 2 | 1024B | — | 静态分配 | FreeRTOS 软件定时器服务 |
 
@@ -149,11 +149,12 @@ Standard Peripheral Library (裸机)          HAL 库迁移              FreeRTO
 | 页面 | 功能 | 技术要点 |
 |------|------|----------|
 | 🕐 **时钟首页** | 实时时间 + 日期 + 电池 | HAL_RTC 日历、ADC 过采样（16 次均值）、电池百分比映射、W25Q64 掉电时间恢复 |
-| 📋 **主菜单** | 7 项图标式菜单 + 滑动动画 | 帧动画（8px/帧滑入）、光标反显、图标索引 |
+| 📋 **主菜单** | 8 项图标式菜单 + 滑动动画 | 帧动画（8px/帧滑入）、光标反显、图标索引 |
 | ⚙️ **设置** | 系统设置入口 | 预留扩展接口 |
 | ⏱️ **秒表** | 启/停/清零计时器 | TIM2 1ms tick 驱动、按钮反显选中态、居中布局 |
 | 🔦 **手电筒** | LED 全亮照明 | GPIO 推挽输出 |
 | 📊 **传感器数据** | 加速度 + 陀螺仪 + 欧拉角 | 互补滤波（α=0.9）、5ms 采样、100ms 快速收敛期 |
+| 🌡️ **温湿度计** | SHT30 温度 + 湿度大字显示 | 第三条独立软件 I2C 总线（PA8/PA9）、单次测量命令 + CRC-8 校验、2s 周期刷新、12x24 大字自适应边界（负温度省略单位/湿度满量程取整） |
 | 🫧 **水平仪** | 气泡尺姿态显示 | 欧拉角 → 圆心偏移映射、圆形边界约束 |
 | 🎮 **游戏选择** | 游戏入口二级菜单 | 二级菜单状态机（返回 / 进入恐龙游戏） |
 | 🦖 **恐龙游戏** | 跑酷跳跃游戏 | 正弦函数跳跃曲线、障碍物随机生成、碰撞检测、分数累加 |
@@ -213,6 +214,18 @@ Idle Task 和 Timer Task 使用静态分配（`StaticTask_t` + `StackType_t` 数
 
 > 关键语义：W25Q64 是"时间快照"而非"走时器件"——掉电期间时间冻结，恢复的是最后保存时刻。完整设计见 [W25Q64_Dev_Guide.md](doc/W25Q64_Dev_Guide.md)。
 
+### 7. SHT30 温湿度计：三总线隔离 + 复用任务零开销扩展
+
+新增温湿度功能遵循项目既有架构模式，**不新建 FreeRTOS 任务**（零堆开销）：
+
+- **总线隔离**：SHT30 使用第三条独立软件 I2C 总线（PA8/PA9 开漏），与 OLED（PB8/PB9，Task_UI 独占）、MPU6050（PB10/PB11，Task_Sensor 独占）物理隔离，无并发访问冲突；
+- **复用任务**：`MyI2C` 参数化驱动封装出 SHT30 专用宏，Task_Sensor 通过 `xTaskNotify` 命令值区分 MPU6050（5ms 周期）与 SHT30（2s 周期）两种采样模式；
+- **数据可靠性**：单次高重复性测量命令（0x2400，max 15ms）+ 双 CRC-8 校验（多项式 0x31/初值 0xFF），校验失败丢弃数据并显示占位 `--.-`，自恢复无需干预；
+- **按需采样**：进入温湿度页启动、离开即停止（后台最迟 2s 退出），测量完成自动回低功耗（~0.6µA）；
+- **显示边界**：12x24 最大字体两行布局，负温度省略单位字符、湿度满量程取整，保证 128px 屏宽不越界。
+
+> 完整设计/实施/测试记录见 [SHT30_Design.md](doc/SHT30_Design.md) / [SHT30_Plan.md](doc/SHT30_Plan.md) / [SHT30_Test.md](doc/SHT30_Test.md)。
+
 ---
 
 ## 功耗管理
@@ -222,7 +235,7 @@ Idle Task 和 Timer Task 使用静态分配（`StaticTask_t` + `StackType_t` 数
 | 层级 | 策略 | 实现 |
 |------|------|------|
 | **系统级** | Idle Hook 统一休眠 | `vApplicationIdleHook()` 中调用 `__WFI()`，所有任务阻塞时 MCU 进入睡眠 |
-| **外设级** | MPU6050 按需启停 | 进入传感器页 → `MPU6050_Wake()`；离开 → `MPU6050_Sleep()` |
+| **外设级** | 传感器按需启停 | 进入传感器页 → `MPU6050_Wake()`，离开 → `MPU6050_Sleep()`；SHT30 单次测量模式，离开页面即停止采样 |
 | **刷新率** | 30FPS 帧率限制 | Task_UI 33ms 超时唤醒，比无限制刷新降低约 3 倍 OLED 刷新功耗 |
 | **ADC 采样** | 间歇采样 | 电池 ADC 每 50 帧（~1.65s）采样一次，其余帧使用缓存值 |
 | **硬件关机** | PMOS 电源控制 | 长按 Key3 → `POWER_Shutdown()` 通过 PB13 关闭 MCU 电源 PMOS |
@@ -239,6 +252,8 @@ Idle Task 和 Timer Task 使用静态分配（`StaticTask_t` + `StackType_t` 数
 | OLED SDA | PB9 | 软件 I2C 数据线（开漏输出） |
 | MPU6050 SCL | PB10 | 独立软件 I2C 时钟线 |
 | MPU6050 SDA | PB11 | 独立软件 I2C 数据线 |
+| SHT30 SCL | PA8 | 独立软件 I2C 时钟线（开漏输出） |
+| SHT30 SDA | PA9 | 独立软件 I2C 数据线（开漏输出，ADDR=GND → 地址 0x44） |
 | W25Q64 SCK | PB3 | SPI1_SCK 重映射（禁 JTAG 保 SWD），Mode 0，9MHz |
 | W25Q64 MISO | PB4 | SPI1_MISO 重映射 |
 | W25Q64 MOSI | PB5 | SPI1_MOSI 重映射 |
@@ -300,6 +315,7 @@ SmartWatch_HAL/HAL/
 │   │   └── Hardware/                   # 硬件驱动头文件
 │   │       ├── OLED.h / OLED_Data.h    # OLED 驱动 + GB2312 字库
 │   │       ├── MPU6050.h / MPU6050_Reg.h  # 6 轴传感器 + 寄存器定义
+│   │       ├── SHT30.h                  # 温湿度传感器驱动接口（CRC-8 校验）
 │   │       ├── menu.h                  # 页面枚举 + 全局接口声明
 │   │       ├── dino.h / Key.h / LED.h / AD.h / SetTime.h
 │   │       └── W25Q64.h                # W25Q64 SPI Flash 驱动接口
@@ -313,10 +329,11 @@ SmartWatch_HAL/HAL/
 │       ├── TimeStore.c                 # 8 扇区环形时间存储 + CRC16 (421 行)
 │       └── Hardware/                   # 硬件驱动源文件
 │           ├── OLED.c / OLED_Data.c    # 显示驱动 (1510 + 1055 行)
-│           ├── menu.c                  # 12 页面状态机 + UI 渲染 (1078 行)
+│           ├── menu.c                  # 13 页面状态机 + UI 渲染 (1146 行)
 │           ├── dino.c                  # 恐龙游戏物理引擎 (305 行)
 │           ├── Key.c                   # 按键消抖 + 长按检测 (232 行)
 │           ├── MPU6050.c               # 传感器初始化 + 欧拉角 (153 行)
+│           ├── SHT30.c                 # 温湿度传感器驱动 + CRC-8 (183 行)
 │           ├── W25Q64.c                # W25Q64 SPI Flash 驱动 (258 行)
 │           └── LED.c / AD.c / SetTime.c
 ├── Drivers/                            # STM32 HAL 库 + CMSIS
@@ -342,8 +359,8 @@ STD/                                    # 基线参考：标准外设库裸机�
 | 能力维度 | 项目体现 |
 |----------|----------|
 | **RTOS 系统设计** | 从裸机 superloop 到 FreeRTOS 3 任务架构的完整迁移，包含任务划分、优先级分析、栈大小计算、IPC 选型 |
-| **硬件驱动开发** | 软件 I2C（bit-banging）、SSD1306 OLED 驱动、MPU6050 六轴传感器驱动、ADC 电池监测 |
-| **传感器算法** | 互补滤波（加速度 + 陀螺仪融合）、欧拉角姿态解算、物理碰撞检测 |
+| **硬件驱动开发** | 软件 I2C（bit-banging，参数化三总线）、SSD1306 OLED 驱动、MPU6050 六轴传感器驱动、SHT30 温湿度传感器驱动（CRC-8 校验）、W25Q64 SPI NOR 驱动、ADC 电池监测 |
+| **传感器算法** | 互补滤波（加速度 + 陀螺仪融合）、欧拉角姿态解算、物理碰撞检测、SHT30 原始采样值换算与数据有效性校验 |
 | **资源约束优化** | 20KB SRAM 下的静态/动态分配权衡、栈水位监控、Task Notification 替代队列节省 RAM |
 | **并发与同步** | 临界区保护、vTaskSuspendAll 保护 I2C 时序、ISR → Task 通知机制、竞态条件修复 |
 | **功耗管理** | 多层级低功耗策略（WFI 休眠、MPU6050 Sleep/Wake、30FPS 帧率控制、间歇 ADC 采样、PMOS 硬件关机） |
@@ -363,6 +380,9 @@ STD/                                    # 基线参考：标准外设库裸机�
 | [HAL_Porting_Issues.md](doc/HAL_Porting_Issues.md) | HAL 移植问题追踪 |
 | [I2C.md](doc/I2C.md) | 软件 I2C 设计与实现说明 |
 | [W25Q64_Dev_Guide.md](doc/W25Q64_Dev_Guide.md) | W25Q64 掉电时间存储开发指南（硬件设计/存储布局/RTC 日期锚点/保存策略/测试结果） |
+| [SHT30_Design.md](doc/SHT30_Design.md) | 温湿度计 App 设计方案（需求拆解/三层架构/边界条件/协议要点/自检记录） |
+| [SHT30_Plan.md](doc/SHT30_Plan.md) | 温湿度计分模块实施计划与进度（M0~M6 全程记录） |
+| [SHT30_Test.md](doc/SHT30_Test.md) | 温湿度计测试报告（6 项验收标准 + 栈水位分析） |
 
 ---
 
