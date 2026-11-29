@@ -101,9 +101,6 @@ to exclude the API function. */
 #define INCLUDE_vTaskDelayUntil              0
 #define INCLUDE_vTaskDelay                   1
 #define INCLUDE_xTaskGetSchedulerState       1
-#define INCLUDE_uxTaskGetStackHighWaterMark   1
-#define INCLUDE_xTaskGetIdleTaskHandle        1
-#define INCLUDE_xTimerGetTimerDaemonTaskHandle 1
 
 /* Cortex-M specific definitions. */
 #ifdef __NVIC_PRIO_BITS
@@ -134,6 +131,14 @@ See http://www.FreeRTOS.org/RTOS-Cortex-M3-M4.html. */
 header file. */
 /* USER CODE BEGIN 1 */
 #define configASSERT( x ) if ((x) == 0) {taskDISABLE_INTERRUPTS(); for( ;; );}
+
+/* Debug 页面栈水位显示所需的 3 个 API（menu.c Show_Debug_UI 调用）
+ * CubeMX 重新生成会覆盖非 USER CODE 区，故放在此保护段内
+ * 注意：CubeMX GUI 的 Middleware->FREERTOS->Include Parameters 中
+ * uxTaskGetStackHighWaterMark/xTaskGetIdleTaskHandle 若有对应选项也可在图形界面中设置 */
+#define INCLUDE_uxTaskGetStackHighWaterMark   1
+#define INCLUDE_xTaskGetIdleTaskHandle        1
+#define INCLUDE_xTimerGetTimerDaemonTaskHandle 1
 /* USER CODE END 1 */
 
 /* Definitions that map the FreeRTOS port interrupt handlers to their CMSIS

@@ -77,6 +77,10 @@ void Error_Handler(void);
 #define LED3_GPIO_Port GPIOB
 #define W25Q64_CS_Pin GPIO_PIN_14
 #define W25Q64_CS_GPIO_Port GPIOB
+#define SHT30_SCL_Pin GPIO_PIN_8
+#define SHT30_SCL_GPIO_Port GPIOA
+#define SHT30_SDA_Pin GPIO_PIN_9
+#define SHT30_SDA_GPIO_Port GPIOA
 #define OLED_SCL_Pin GPIO_PIN_8
 #define OLED_SCL_GPIO_Port GPIOB
 #define OLED_SDA_Pin GPIO_PIN_9

@@ -160,6 +160,7 @@ int main(void)
 
   /* Create the thread(s) */
   /* definition and creation of defaultTask */
+  /* Phase 2: defaultTask 已由下方 USER CODE 区的自定义任务（Task_Input/Task_UI/Task_Sensor）替代 */
   //osThreadDef(defaultTask, StartDefaultTask, osPriorityNormal, 0, 128);
   //defaultTaskHandle = osThreadCreate(osThread(defaultTask), NULL);
 
@@ -450,7 +451,7 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(LED1_Flashlight_GPIO_Port, LED1_Flashlight_Pin, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(GPIOA, LED1_Flashlight_Pin|SHT30_SCL_Pin|SHT30_SDA_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOB, MPU_SCL_Pin|MPU_SDA_Pin|LED2_Pin|OLED_SCL_Pin
@@ -492,6 +493,13 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
+  /*Configure GPIO pins : SHT30_SCL_Pin SHT30_SDA_Pin */
+  GPIO_InitStruct.Pin = SHT30_SCL_Pin|SHT30_SDA_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_OD;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
+
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
   /* USER CODE END MX_GPIO_Init_2 */
@@ -510,13 +518,13 @@ static void MX_GPIO_Init(void)
 /* USER CODE END Header_StartDefaultTask */
 // void StartDefaultTask(void const * argument)
 // {
-  /* USER CODE BEGIN 5 */
-  /* Infinite loop */
-  // for(;;)
-  // {
-  //   osDelay(1);
-  // }
-  /* USER CODE END 5 */
+//   /* USER CODE BEGIN 5 */
+//   /* Infinite loop */
+//   // for(;;)
+//   // {
+//   //   osDelay(1);
+//   // }
+//   /* USER CODE END 5 */
 // }
 
 /**
