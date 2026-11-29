@@ -1,6 +1,6 @@
 # STM32 Watch — 基于 FreeRTOS 的实时嵌入式智能手表
 
-**在 20KB SRAM 的 ARM Cortex-M3 上运行 FreeRTOS 多任务系统，集 OLED 图形界面、6 轴传感器融合、体感游戏和智能电源管理于一体的全栈嵌入式项目。**
+**在 20KB SRAM 的 ARM Cortex-M3 上运行 FreeRTOS 多任务系统，集 OLED 图形界面、6 轴传感器融合、体感游戏、智能电源管理和 W25Q64 掉电时间存储于一体的全栈嵌入式项目。**
 
 ---
 
@@ -14,6 +14,7 @@
 | SRAM | 20KB | 帧率 | 30FPS (OLED) |
 | 编译器 | ARMCC V5.06 | 传感器 | MPU6050 六轴 IMU |
 | IDE | Keil MDK V5 + STM32CubeMX | 显示 | SSD1306 OLED 128×64 |
+| 存储 | W25Q64 8MB SPI NOR | 掉电时间保持 | Flash 快照（无 VBAT，误差 ≤1min） |
 
 ---
 
@@ -21,13 +22,13 @@
 
 | 层次 | 模块 | 代码量 |
 |------|------|--------|
-| **应用入口** | main.c / freertos.c / stm32f1xx_it.c | ~971 行 |
-| **硬件驱动** | OLED (1510) / OLED_Data (1055) / menu (1078) / dino (277) / Key (232) / MPU6050 (153) / LED (105) / SetTime (56) / AD (25) | ~4,491 行 |
-| **系统层** | MyRTC (70) / delay (52) / power (40) / MyI2C (177) | ~339 行 |
-| **头文件** | 所有模块 .h 文件 | ~1,478 行 |
-| **用户代码总计** | 16 个 .c + 18 个 .h | **~7,279 行** |
+| **应用入口** | main.c / freertos.c / stm32f1xx_it.c | ~1,066 行 |
+| **硬件驱动** | OLED (1510) / OLED_Data (1055) / menu (1078) / dino (305) / Key (232) / MPU6050 (153) / LED (105) / SetTime (75) / AD (25) / W25Q64 (258) | ~4,796 行 |
+| **系统层** | TimeStore (421) / MyRTC (282) / MyI2C (177) / delay (52) / power (40) | ~972 行 |
+| **头文件** | 所有模块 .h 文件 | ~1,550 行 |
+| **用户代码总计** | 18 个 .c + 20 个 .h | **~8,384 行** |
 
-> 完整工程（含 HAL 库 + FreeRTOS 内核源码）约 60 万行，其中自主编写的应用层代码约 7,279 行，体现了在成熟生态基础上进行高效应用开发的能力。
+> 完整工程（含 HAL 库 + FreeRTOS 内核源码）约 60 万行，其中自主编写的应用层代码约 8,384 行，体现了在成熟生态基础上进行高效应用开发的能力。
 
 ---
 
@@ -75,14 +76,14 @@ Standard Peripheral Library (裸机)          HAL 库迁移              FreeRTO
 │     │      Idle Hook: __WFI() 统一低功耗入口                    │
 ├─────────────────────────────────────────────────────────────────┤
 │                    HAL 硬件抽象层                                │
-│  ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐ ┌──────────────┐│
-│  │ GPIO │ │ TIM2 │ │ ADC1 │ │ RTC  │ │ I2C  │ │  NVIC (PRIO4) ││
-│  │按键LED│ │1msTick│ │电池  │ │时钟  │ │软件模拟│ │  中断管理    ││
-│  └──────┘ └──┬───┘ └──────┘ └──────┘ └──────┘ └──────────────┘│
-│              │ 中断 → Task_Input 通知                           │
+│ ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐│
+│ │ GPIO │ │ TIM2 │ │ ADC1 │ │ RTC  │ │ I2C  │ │ SPI1 │ │ NVIC ││
+│ │按键LED│ │1msTick│ │电池 │ │时钟 │ │软件模拟│ │Flash │ │PRIO4 ││
+│ └──────┘ └──┬───┘ └──────┘ └──────┘ └──────┘ └──────┘ └──────┘│
+│             │ 中断 → Task_Input 通知                            │
 ├─────────────────────────────────────────────────────────────────┤
 │                    硬件层 (Hardware)                             │
-│  STM32F103C8T6 | SSD1306 OLED 128×64 | MPU6050 | 3×Button      │
+│  STM32F103C8T6 | SSD1306 OLED | MPU6050 | W25Q64 | 3×Button    │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -94,6 +95,7 @@ Standard Peripheral Library (裸机)          HAL 库迁移              FreeRTO
 | Task_Input → Task_UI | `xTaskNotify()` | 按键值转发（覆盖写语义） |
 | Task_UI → Task_Sensor | `xTaskNotify()` | 传感器启停命令（进入/离开传感器页） |
 | OLED I2C 互斥 | `vTaskSuspendAll()` | 整帧 I2C 传输期间禁止抢占，防止帧时间抖动 |
+| TimeStore 并发保护 | FreeRTOS 互斥锁 | Task_UI（分钟保存/后台擦除）与 Task_Input（关机保存）互斥访问 W25Q64，100ms 超时 |
 | 帧率控制 | `xTaskNotifyWait(33ms)` | 事件驱动唤醒 + 30FPS 超时驱动 |
 
 ---
@@ -146,13 +148,14 @@ Standard Peripheral Library (裸机)          HAL 库迁移              FreeRTO
 
 | 页面 | 功能 | 技术要点 |
 |------|------|----------|
-| 🕐 **时钟首页** | 实时时间 + 日期 + 电池 | HAL_RTC 日历、ADC 过采样（16 次均值）、电池百分比映射 |
+| 🕐 **时钟首页** | 实时时间 + 日期 + 电池 | HAL_RTC 日历、ADC 过采样（16 次均值）、电池百分比映射、W25Q64 掉电时间恢复 |
 | 📋 **主菜单** | 7 项图标式菜单 + 滑动动画 | 帧动画（8px/帧滑入）、光标反显、图标索引 |
 | ⚙️ **设置** | 系统设置入口 | 预留扩展接口 |
 | ⏱️ **秒表** | 启/停/清零计时器 | TIM2 1ms tick 驱动、按钮反显选中态、居中布局 |
 | 🔦 **手电筒** | LED 全亮照明 | GPIO 推挽输出 |
 | 📊 **传感器数据** | 加速度 + 陀螺仪 + 欧拉角 | 互补滤波（α=0.9）、5ms 采样、100ms 快速收敛期 |
 | 🫧 **水平仪** | 气泡尺姿态显示 | 欧拉角 → 圆心偏移映射、圆形边界约束 |
+| 🎮 **游戏选择** | 游戏入口二级菜单 | 二级菜单状态机（返回 / 进入恐龙游戏） |
 | 🦖 **恐龙游戏** | 跑酷跳跃游戏 | 正弦函数跳跃曲线、障碍物随机生成、碰撞检测、分数累加 |
 | 😊 **表情动画** | 眨眼表情循环 | 椭圆绘制（Bresenham 算法）、帧动画状态机 |
 | 🕑 **时间设置** | RTC 日历设置 | 子状态机（年/月/日/时/分/秒）、BCD 格式转换 |
@@ -197,6 +200,19 @@ Idle Task 和 Timer Task 使用静态分配（`StaticTask_t` + `StackType_t` 数
 
 每个阶段独立可测试，11 个移植问题逐一记录和修复，形成可复用的方法论文档。
 
+### 6. W25Q64 掉电时间存储：无 VBAT 下的时间保持
+
+手表没有 VBAT 纽扣电池，主电源断开后 RTC 备份域（计数器 + BKP）一起复位，`HAL_RTC_Init()` 会把日期重置为 2000-01-01。**方案**：外挂 W25Q64 SPI NOR Flash 保存"最后一次时间快照"——
+
+- **驱动层** `W25Q64.c`：SPI1 重映射（PB3/PB4/PB5，CS=PB14），JEDEC ID 校验、页编程、扇区擦除、BUSY 轮询；
+- **存储层** `TimeStore.c`：16B 记录（CRC-16/CCITT 校验）在 8 个 4KB 扇区间**环形追加**——只追加不原地重写，写坏的槽直接跳过，旧扇区在 1Hz 后台任务中擦除成为新备用扇区；
+- **保存策略**：上电基线 + 每分钟保存 + 长按关机前同步保存 + 校时即保存，掉电恢复误差 ≤1 分钟；
+- **掉电原子性**：写入后立即回读校验；页编程中掉电只损坏当前记录（CRC 失败被扫描跳过），上一条有效记录仍在另一扇区；
+- **磨损均衡**：8 扇区 × 256 条/轮换，1 条/分钟下每扇区擦写周期约 390 年，瓶颈是 20 年数据保持力而非擦写寿命；
+- **并发保护**：FreeRTOS 互斥锁保护 Task_UI 与 Task_Input 的并发访问，调度器启动前不取锁。
+
+> 关键语义：W25Q64 是"时间快照"而非"走时器件"——掉电期间时间冻结，恢复的是最后保存时刻。完整设计见 [W25Q64_Dev_Guide.md](doc/W25Q64_Dev_Guide.md)。
+
 ---
 
 ## 功耗管理
@@ -223,6 +239,10 @@ Idle Task 和 Timer Task 使用静态分配（`StaticTask_t` + `StackType_t` 数
 | OLED SDA | PB9 | 软件 I2C 数据线（开漏输出） |
 | MPU6050 SCL | PB10 | 独立软件 I2C 时钟线 |
 | MPU6050 SDA | PB11 | 独立软件 I2C 数据线 |
+| W25Q64 SCK | PB3 | SPI1_SCK 重映射（禁 JTAG 保 SWD），Mode 0，9MHz |
+| W25Q64 MISO | PB4 | SPI1_MISO 重映射 |
+| W25Q64 MOSI | PB5 | SPI1_MOSI 重映射 |
+| W25Q64 CS | PB14 | 软件片选（SPI_NSS_SOFT），10k 上拉 |
 | Key1 (上) | PB1 | 上拉输入，20ms 消抖 |
 | Key2 (下) | PA6 | 上拉输入，20ms 消抖 |
 | Key3 (确认) | PA4 | 上拉输入，长按 ≥1s = 关机 |
@@ -276,11 +296,13 @@ SmartWatch_HAL/HAL/
 │   │   ├── stm32f1xx_hal_conf.h        # HAL 模块裁剪
 │   │   ├── stm32f1xx_it.h              # 中断服务函数声明
 │   │   ├── delay.h / MyRTC.h / MyI2C.h / power.h
+│   │   ├── TimeStore.h                 # W25Q64 时间存储层接口
 │   │   └── Hardware/                   # 硬件驱动头文件
 │   │       ├── OLED.h / OLED_Data.h    # OLED 驱动 + GB2312 字库
 │   │       ├── MPU6050.h / MPU6050_Reg.h  # 6 轴传感器 + 寄存器定义
 │   │       ├── menu.h                  # 页面枚举 + 全局接口声明
 │   │       ├── dino.h / Key.h / LED.h / AD.h / SetTime.h
+│   │       └── W25Q64.h                # W25Q64 SPI Flash 驱动接口
 │   └── Src/                            # 源文件
 │       ├── main.c                      # HAL 初始化 + 任务创建 + 启动调度器
 │       ├── freertos.c                  # 3 个任务实现 + Idle/Timer Hook
@@ -288,13 +310,15 @@ SmartWatch_HAL/HAL/
 │       ├── stm32f1xx_hal_msp.c         # HAL 外设 MSP 初始化
 │       ├── system_stm32f1xx.c          # 系统时钟配置
 │       ├── delay.c / MyRTC.c / MyI2C.c / power.c
+│       ├── TimeStore.c                 # 8 扇区环形时间存储 + CRC16 (421 行)
 │       └── Hardware/                   # 硬件驱动源文件
 │           ├── OLED.c / OLED_Data.c    # 显示驱动 (1510 + 1055 行)
 │           ├── menu.c                  # 12 页面状态机 + UI 渲染 (1078 行)
-│           ├── dino.c                  # 恐龙游戏物理引擎 (277 行)
+│           ├── dino.c                  # 恐龙游戏物理引擎 (305 行)
 │           ├── Key.c                   # 按键消抖 + 长按检测 (232 行)
 │           ├── MPU6050.c               # 传感器初始化 + 欧拉角 (153 行)
-│           ├── LED.c / AD.c / SetTime.c
+│           ├── W25Q64.c                # W25Q64 SPI Flash 驱动 (258 行)
+│           └── LED.c / AD.c / SetTime.c
 ├── Drivers/                            # STM32 HAL 库 + CMSIS
 ├── Middlewares/Third_Party/FreeRTOS/    # FreeRTOS V10.3.1 内核源码
 ├── HAL.ioc                             # CubeMX 工程文件
@@ -323,6 +347,7 @@ STD/                                    # 基线参考：标准外设库裸机�
 | **资源约束优化** | 20KB SRAM 下的静态/动态分配权衡、栈水位监控、Task Notification 替代队列节省 RAM |
 | **并发与同步** | 临界区保护、vTaskSuspendAll 保护 I2C 时序、ISR → Task 通知机制、竞态条件修复 |
 | **功耗管理** | 多层级低功耗策略（WFI 休眠、MPU6050 Sleep/Wake、30FPS 帧率控制、间歇 ADC 采样、PMOS 硬件关机） |
+| **存储与掉电保护** | W25Q64 SPI NOR 驱动、8 扇区环形追加 + CRC16 校验的掉电原子性设计、磨损均衡、FreeRTOS 互斥锁并发保护 |
 | **工程规范** | CubeMX 代码生成、分阶段移植、11 个问题的系统化追踪与修复、5 篇方法论文档 |
 | **编译器与工具链** | ARMCC V5 vs ARMCLANG V6 选型分析、NVIC 优先级分组、DWT 与 SysTick 解耦 |
 
@@ -337,6 +362,7 @@ STD/                                    # 基线参考：标准外设库裸机�
 | [MIGRATION_REPORT.md](doc/MIGRATION_REPORT.md) | STD → HAL 迁移详细报告 |
 | [HAL_Porting_Issues.md](doc/HAL_Porting_Issues.md) | HAL 移植问题追踪 |
 | [I2C.md](doc/I2C.md) | 软件 I2C 设计与实现说明 |
+| [W25Q64_Dev_Guide.md](doc/W25Q64_Dev_Guide.md) | W25Q64 掉电时间存储开发指南（硬件设计/存储布局/RTC 日期锚点/保存策略/测试结果） |
 
 ---
 
