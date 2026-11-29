@@ -32,6 +32,7 @@ typedef enum {
     PAGE_DINO_GAME,       /* 恐龙游戏（运行中） */
     PAGE_EMOJI,           /* 表情动画 */
     PAGE_GRADIENTER,      /* 水平仪 */
+    PAGE_SHT30,           /* 温湿度计 */
     PAGE_SETTIME,         /* 设置时间 */
     PAGE_DEBUG,           /* Debug 信息 */
     PAGE_COUNT            /* 页面总数 */
@@ -64,7 +65,7 @@ typedef enum {
 
 /* ---- 菜单动画 ---- */
 #define MENU_CURSOR_MIN         1       /* 菜单光标最小值 */
-#define MENU_CURSOR_MAX         7       /* 菜单光标最大值（7个菜单项） */
+#define MENU_CURSOR_MAX         8       /* 菜单光标最大值（8个菜单项） */
 #define MENU_FRAME_X            42      /* 选择框 X */
 #define MENU_FRAME_Y            10      /* 选择框 Y */
 #define MENU_FRAME_W            44      /* 选择框宽度 */
@@ -156,6 +157,24 @@ extern volatile uint8_t g_SensorActive;
 /** @brief Task_Sensor 通知命令值 */
 #define SENSOR_CMD_START  1    /* 启动传感器采样 */
 #define SENSOR_CMD_STOP   2    /* 停止传感器采样 */
+#define SENSOR_CMD_SHT30_START 3    /* 启动SHT30温湿度采样 */
+#define SENSOR_CMD_SHT30_STOP  4    /* 停止SHT30温湿度采样 */
+
+/* ---- SHT30 温湿度计页面布局 ---- */
+#define SHT30_LINE1_X           4       /* 第一行 "Temp:26.5C" X（10字符×12px=120px，(128-120)/2=4 居中） */
+#define SHT30_LINE1_Y           16      /* 第一行 Y（GoBack占y0~15，两行12x24从y16起恰好填满64px） */
+#define SHT30_LINE2_X           4       /* 第二行 "Humi:45.2%" X */
+#define SHT30_LINE2_Y           40      /* 第二行 Y */
+
+/** @brief SHT30 采样活跃标志（Task_UI 写，Task_Sensor 读，原子操作无需锁） */
+extern volatile uint8_t g_SHT30Active;
+
+/** @brief SHT30 数据有效标志（Task_Sensor 写，Task_UI 读） */
+extern volatile uint8_t g_SHT30DataValid;
+
+/** @brief SHT30 温度（摄氏度）/ 湿度（%RH），Task_Sensor 写，Task_UI 读 */
+extern volatile float g_Temperature;
+extern volatile float g_Humidity;
 
 /**
   * @brief Task_UI — 统一页面渲染任务

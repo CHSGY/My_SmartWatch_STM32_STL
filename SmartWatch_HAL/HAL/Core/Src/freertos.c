@@ -28,6 +28,7 @@
 #include "power.h"
 #include "Hardware/menu.h"
 #include "Hardware/MPU6050.h"
+#include "Hardware/SHT30.h"
 #include "MyRTC.h"
 #include "TimeStore.h"
 /* USER CODE END Includes */
@@ -295,6 +296,33 @@ void Task_Sensor(void *pvParameters)
 
       /* 离开传感器页：MPU6050 进入睡眠省电 */
       MPU6050_Sleep();
+    }
+    else if (cmd == SENSOR_CMD_SHT30_START)
+    {
+      float temp;
+      float humi;
+
+      SHT30_Init();  /* 软复位，等待约 1.5ms */
+
+      /* 采样循环：触发→20ms 等待→读取+换算→1980ms，总周期约 2s */
+      do
+      {
+        SHT30_TriggerMeasurement();
+        vTaskDelay(pdMS_TO_TICKS(20));  /* 高重复性测量 typ 12.5ms / max 15ms，20ms 充分覆盖 */
+
+        if (SHT30_Read(&temp, &humi) == 0)
+        {
+          g_Temperature = temp;
+          g_Humidity = humi;
+          g_SHT30DataValid = 1;
+        }
+        else
+        {
+          g_SHT30DataValid = 0;  /* 总线异常/CRC 校验失败，UI 显示占位 --.- */
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(1980));
+      } while (g_SHT30Active);
     }
   }
 }

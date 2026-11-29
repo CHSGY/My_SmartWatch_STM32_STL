@@ -300,6 +300,10 @@ volatile float g_Roll=0.0, g_Pitch=0.0, g_Yaw=0.0;
 double Pi = 3.1415927;
 TaskHandle_t Task_Sensor_Handle = NULL;
 volatile uint8_t g_SensorActive = 0;
+volatile uint8_t g_SHT30Active = 0;      /* SHT30 采样活跃标志 */
+volatile uint8_t g_SHT30DataValid = 0;   /* SHT30 数据有效标志 */
+volatile float g_Temperature = 0.0f;     /* SHT30 温度（摄氏度） */
+volatile float g_Humidity = 0.0f;        /* SHT30 湿度（%RH） */
 
 void MPU6050_Calculation_Euler_angles(void)
 {
@@ -325,6 +329,38 @@ void Show_MPU6050_UI(void)
 	OLED_Printf(0,16,OLED_8X16,"Roll:  %.2f",g_Roll);
 	OLED_Printf(0,32,OLED_8X16,"Pitch: %.2f",g_Pitch);
 	OLED_Printf(0,48,OLED_8X16,"Yaw:   %.2f",g_Yaw);
+}
+
+void Show_SHT30_UI(void)
+{
+	OLED_ShowImage(0,0,16,16,GoBack);
+	if (g_SHT30DataValid)
+	{
+		if (g_Temperature < 0.0f)
+		{
+			/* 负温度省略单位字符：Temp:-10.5 共10字符=120px，不超出128px屏宽 */
+			OLED_Printf(SHT30_LINE1_X, SHT30_LINE1_Y, OLED_12X24, "Temp:%.1f", g_Temperature);
+		}
+		else
+		{
+			OLED_Printf(SHT30_LINE1_X, SHT30_LINE1_Y, OLED_12X24, "Temp:%.1fC", g_Temperature);
+		}
+		if (g_Humidity >= 99.95f)
+		{
+			/* 湿度满量程显示整数：Humi:100% 共9字符，避免 Humi:100.0% 11字符越界 */
+			OLED_Printf(SHT30_LINE2_X, SHT30_LINE2_Y, OLED_12X24, "Humi:%.0f%%", g_Humidity);
+		}
+		else
+		{
+			OLED_Printf(SHT30_LINE2_X, SHT30_LINE2_Y, OLED_12X24, "Humi:%.1f%%", g_Humidity);
+		}
+	}
+	else
+	{
+		/* 数据未就绪（首次进入或CRC校验失败）显示占位 */
+		OLED_ShowString(SHT30_LINE1_X, SHT30_LINE1_Y, "Temp:--.-", OLED_12X24);
+		OLED_ShowString(SHT30_LINE2_X, SHT30_LINE2_Y, "Humi:--.-", OLED_12X24);
+	}
 }
 
 
@@ -504,6 +540,15 @@ static void Render_Flashlight(void)
 static void Render_MPU6050(void)
 {
 	Show_MPU6050_UI();
+	OLED_ReverseArea(0,0,16,16);
+}
+
+/*
+* @brief SHT30 温湿度计页面渲染
+*/
+static void Render_SHT30(void)
+{
+	Show_SHT30_UI();
 	OLED_ReverseArea(0,0,16,16);
 }
 
@@ -782,6 +827,13 @@ static void UI_ProcessKey(uint8_t key)
 						if (Task_Sensor_Handle != NULL)
 							xTaskNotify(Task_Sensor_Handle, SENSOR_CMD_START, eSetValueWithOverwrite);
 						break;
+					case 8: /* 温湿度计 */
+						g_CurrentPage = PAGE_SHT30;
+						g_SHT30Active = 1;
+						g_SHT30DataValid = 0;
+						if (Task_Sensor_Handle != NULL)
+							xTaskNotify(Task_Sensor_Handle, SENSOR_CMD_SHT30_START, eSetValueWithOverwrite);
+						break;
 				}
 			}
 			break;
@@ -853,7 +905,22 @@ static void UI_ProcessKey(uint8_t key)
 				move_stateFlag = 1;
 				Direct_Flag = 2;
 				Pre_item = 3;
-				Pre_x = MENU_ICON_BASE_X; 
+				Pre_x = MENU_ICON_BASE_X;
+			}
+			break;
+
+		case PAGE_SHT30:
+			if(key == 3)
+			{
+				g_SHT30Active = 0;
+				if (Task_Sensor_Handle != NULL)
+					xTaskNotify(Task_Sensor_Handle, SENSOR_CMD_SHT30_STOP, eSetValueWithOverwrite);
+				g_CurrentPage = PAGE_MENU;
+				MenuFlag = 8;
+				move_stateFlag = 1;
+				Direct_Flag = 2;
+				Pre_item = 7;
+				Pre_x = MENU_ICON_BASE_X;
 			}
 			break;
 
@@ -1067,6 +1134,7 @@ void Task_UI_RenderFrame(uint8_t key)
 		case PAGE_DINO_GAME:   Render_DinoGame();    break;
 		case PAGE_EMOJI:       Render_Emoji();       break;
 		case PAGE_GRADIENTER:  Render_Gradienter();  break;
+		case PAGE_SHT30:       Render_SHT30();       break;
 		case PAGE_SETTIME:     Render_SetTime();     break;
 		case PAGE_DEBUG:       Render_Debug();       break;
 		default: break;
